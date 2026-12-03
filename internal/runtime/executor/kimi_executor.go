@@ -882,10 +882,16 @@ func (e *KimiExecutor) executeResponsesStream(ctx context.Context, auth *cliprox
 			isFailureFrame := false
 			var failErr statusErr
 			if !isBlankLine {
+				// The apply_patch bridge can flush several events as consecutive data
+				// lines with no blank line between them, so a terminal event is also
+				// recognized from its own data line, not only from the joined frame.
+				lineType := ""
 				if bytes.HasPrefix(trimmedLine, []byte("event:")) {
 					frameEvent = strings.TrimSpace(string(trimmedLine[len("event:"):]))
 				} else if bytes.HasPrefix(trimmedLine, dataTag) {
-					frameData = append(frameData, bytes.Clone(bytes.TrimSpace(trimmedLine[len(dataTag):])))
+					lineData := bytes.TrimSpace(trimmedLine[len(dataTag):])
+					lineType = strings.TrimSpace(ojson.GetBytesNoCopy(lineData, "type").String())
+					frameData = append(frameData, bytes.Clone(lineData))
 				}
 				if len(frameData) > 0 {
 					joinedData := frameData[0]
@@ -893,7 +899,7 @@ func (e *KimiExecutor) executeResponsesStream(ctx context.Context, auth *cliprox
 						joinedData = bytes.Join(frameData, []byte("\n"))
 					}
 					dataType := strings.TrimSpace(ojson.GetBytesNoCopy(joinedData, "type").String())
-					isTerminalFrame = kimiResponsesTerminalEvent(dataType) || kimiResponsesTerminalEvent(frameEvent)
+					isTerminalFrame = kimiResponsesTerminalEvent(dataType) || kimiResponsesTerminalEvent(frameEvent) || kimiResponsesTerminalEvent(lineType)
 					if !isTerminalFrame {
 						failErr, isFailureFrame = kimiResponsesFrameError(frameEvent, joinedData)
 					}
